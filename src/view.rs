@@ -310,6 +310,7 @@ impl Component for HyperView {
                     skin: self.skin.clone(),
                     revision,
                     closed,
+                    in_row: false,
                 }
                 .into_element()
             }));
@@ -353,6 +354,8 @@ struct NodeView {
     skin: Option<SharedSkin>,
     revision: u64,
     closed: bool,
+    /// Placed in a row, which lays it out beside its siblings.
+    in_row: bool,
 }
 
 impl PartialEq for NodeView {
@@ -366,6 +369,7 @@ impl PartialEq for NodeView {
             && same_skin(&self.skin, &other.skin)
             && self.revision == other.revision
             && self.closed == other.closed
+            && self.in_row == other.in_row
     }
 }
 
@@ -388,6 +392,7 @@ impl NodeView {
             skin: self.skin.clone(),
             revision: self.revision,
             closed: self.closed,
+            in_row: self.node.component == HeComponent::Row,
         }
         .into_element()
     }
@@ -430,8 +435,14 @@ impl Component for NodeView {
 
         let st = self.style;
         let is_row = node.component == HeComponent::Row;
-        let wraps = attr_bool(node, "wrap", false);
         let shown = node.children.iter().filter(|child| visible(child)).count();
+        // Two or more panes side by side (columns, cards) each want room of their own: they
+        // share the row while each gets at least `PANE`, and stack on a narrow screen.
+        let panes = is_row && node.children.iter().filter(|c| is_pane(c)).count() >= 2;
+        // A row of buttons and badges flows onto another line instead of crushing the last ones.
+        let bare = is_row && !node.children.iter().any(grows_in_row);
+        let wraps = attr_bool(node, "wrap", false) || panes || (bare && !self.in_row);
+        let share_min = if panes { PANE } else { 140. };
         // A field has a label above it, so a row with one lines its children up on the bottom
         // edge (the field and the button beside it); other rows center theirs.
         let form = node.children.iter().any(|c| {
@@ -462,7 +473,7 @@ impl Component for NodeView {
                     // and crush the next one instead of wrapping it: give it a share of the line.
                     rect()
                         .key(key)
-                        .width(wrap_share(shown, gap(node, st)))
+                        .width(wrap_share(shown, gap(node, st), share_min))
                         .child(child)
                         .into_element()
                 } else if grows {
@@ -501,9 +512,16 @@ impl Component for NodeView {
                 } else {
                     (Content::flex(), cross)
                 };
+                // Buttons and badges beside other things in a row take only their width, and
+                // leave the rest to those.
+                let width = if bare && self.in_row {
+                    Size::auto()
+                } else {
+                    Size::fill()
+                };
                 rect()
                     .horizontal()
-                    .width(Size::fill())
+                    .width(width)
                     .content(content)
                     .spacing(gap(node, st))
                     .main_align(justify(node))
@@ -579,8 +597,21 @@ impl Component for NodeView {
                 let mut dismiss = self.on(|()| UserInput::Dismiss);
                 let title = attr_str(node, "title");
                 // Escape and a press outside ask to close; the server decides, by `onDismiss`.
+                // As wide as a page of text, but never closer than `DIALOG_MARGIN` to the window's
+                // edges; past their height, the contents scroll under the title.
+                let inside_window = || {
+                    Size::func_data(
+                        |ctx| Some((ctx.root - 2. * DIALOG_MARGIN).max(0.)),
+                        &DIALOG_MARGIN.to_bits(),
+                    )
+                };
+                let titled = !title.is_empty();
                 Popup::new()
                     .key(&node.id)
+                    .width(Size::px(720.))
+                    .max_width(inside_window())
+                    .max_height(inside_window())
+                    .padding(st.space_small)
                     .on_close_request(move |()| {
                         if dismissable {
                             dismiss(())
@@ -588,17 +619,31 @@ impl Component for NodeView {
                     })
                     .maybe(attr_bool(node, "open", true), |popup| {
                         popup
-                            .maybe(!title.is_empty(), |popup| {
-                                popup.child(PopupTitle::new(title.clone()))
-                            })
+                            .maybe(titled, |popup| popup.child(PopupTitle::new(title.clone())))
                             .child(
-                                PopupContent::new().child(
-                                    rect()
-                                        .vertical()
-                                        .width(Size::fill())
-                                        .spacing(st.space_medium)
-                                        .children(children),
-                                ),
+                                ScrollView::new()
+                                    .width(Size::fill())
+                                    .height(Size::auto())
+                                    // what the window leaves after the margins and the title
+                                    .max_height(Size::func_data(
+                                        move |ctx| {
+                                            let chrome = if titled { 56. } else { 0. };
+                                            Some(
+                                                (ctx.root - 2. * DIALOG_MARGIN - chrome - 16.)
+                                                    .max(0.),
+                                            )
+                                        },
+                                        &titled,
+                                    ))
+                                    .child(
+                                        PopupContent::new().child(
+                                            rect()
+                                                .vertical()
+                                                .width(Size::fill())
+                                                .spacing(st.space_medium)
+                                                .children(children),
+                                        ),
+                                    ),
                             )
                     })
                     .into_element()
@@ -970,13 +1015,14 @@ fn grows_in_row(node: &ResolvedTree) -> bool {
             | HeComponent::Progress
             | HeComponent::Checkbox
             | HeComponent::Column
-            | HeComponent::Row
             | HeComponent::Card
             | HeComponent::List
             | HeComponent::Tabs
             | HeComponent::Tab
             | HeComponent::Notice
             | HeComponent::Divider => true,
+            // a row of buttons and badges is as wide as they are
+            HeComponent::Row => node.children.iter().any(grows_in_row),
             HeComponent::Image => {
                 !matches!(attr_str(node, "variant").as_str(), "avatar" | "thumbnail")
             }
@@ -984,20 +1030,36 @@ fn grows_in_row(node: &ResolvedTree) -> bool {
         }
 }
 
+/// The least room a dialog leaves between itself and the edges of the window.
+const DIALOG_MARGIN: f32 = 16.;
+
+/// The narrowest a pane gets beside another before they stack.
+const PANE: f32 = 280.;
+
+/// Whether a child of a row is a pane of its own: something that holds a layout rather than a
+/// line of it.
+fn is_pane(node: &ResolvedTree) -> bool {
+    visible(node)
+        && matches!(
+            node.component,
+            HeComponent::Column | HeComponent::Card | HeComponent::List | HeComponent::Tabs
+        )
+}
+
 /// The width of a growing child of a wrapping row of `children`: as many to a line as can be
-/// at least 140 wide, each an equal part of it, and the whole line once that is just one.
-fn wrap_share(children: usize, gap: f32) -> Size {
+/// at least `min` wide, each an equal part of it, and the whole line once that is just one.
+fn wrap_share(children: usize, gap: f32, min: f32) -> Size {
     Size::func_data(
         move |ctx| {
             let mut per_line = children.max(1);
             let part = |n: usize| (ctx.parent - (n - 1) as f32 * gap) / n as f32;
-            while per_line > 1 && part(per_line) < 140. {
+            while per_line > 1 && part(per_line) < min {
                 per_line -= 1;
             }
             // rounded down, so the parts add up to no more than the line and none wraps early
             Some(part(per_line).floor().max(0.))
         },
-        &(children, gap.to_bits()),
+        &(children, gap.to_bits(), min.to_bits()),
     )
 }
 
