@@ -23,10 +23,12 @@
 //! arrived). The renderer bumps it itself after the user acts.
 
 mod controls;
+mod files;
 mod host;
 mod skin;
 mod view;
 
+pub use files::{FilePicker, FileRequest, PickedFile};
 pub use host::{ClientHost, HyperHost, SharedHost};
 pub use hypereffect::{Log, LogType};
 pub use skin::{

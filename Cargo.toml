@@ -18,5 +18,13 @@ serde = "1"
 base64 = "0.22"
 bytes = "1"
 
+# The file dialog of `file` controls, where there is one. Freya already builds it.
+[target.'cfg(not(any(target_os = "android", target_arch = "wasm32")))'.dependencies]
+rfd = "0.17"
+
 [dev-dependencies]
 freya-testing = "0.6.0-alpha"
+
+# The `file` component is not released yet.
+[patch.crates-io]
+hypereffect = { path = "../hypereffect/rust/hypereffect" }

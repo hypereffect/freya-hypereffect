@@ -7,11 +7,14 @@ use std::{
 use base64::Engine;
 use freya::prelude::*;
 use freya_components::http::fetch;
-use hypereffect::{Component as HeComponent, Log, LogType, Value as Json, client::ResolvedTree};
+use hypereffect::{
+    Component as HeComponent, Log, LogType, Value as Json, client::ResolvedTree, file::FileInfo,
+};
 
 use crate::{
     SharedHost,
     controls::{Controls, Input as UserInput, slider_value},
+    files::{FilePicker, FileRequest, system_picker},
     skin::{
         ButtonProps, ButtonVariant, CardProps, CheckboxProps, InputProps, ProgressProps,
         SharedSkin, Skin, StockSkin,
@@ -167,6 +170,7 @@ pub struct HyperView {
     style: Style,
     skin: Option<SharedSkin>,
     toast_levels: LogLevels,
+    files: Option<FilePicker>,
     /// The host's [`revision`](crate::HyperHost::revision) when the view was made.
     revision: u64,
 }
@@ -183,6 +187,7 @@ impl HyperView {
             style: Style::default(),
             skin: None,
             toast_levels: LogLevels::default(),
+            files: system_picker(),
             revision,
         }
     }
@@ -211,6 +216,22 @@ impl HyperView {
         self.toast_levels = levels;
         self
     }
+
+    /// Ask for the files of `file` controls with `picker` instead of the system's dialog. On
+    /// Android there is none: without a picker, `file` controls cannot be operated. Keep the
+    /// `Rc` and hand out clones: a view with another picker than before redraws everything.
+    pub fn file_picker(mut self, picker: FilePicker) -> Self {
+        self.files = Some(picker);
+        self
+    }
+}
+
+fn same_picker(a: &Option<FilePicker>, b: &Option<FilePicker>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+        _ => false,
+    }
 }
 
 fn same_skin(a: &Option<SharedSkin>, b: &Option<SharedSkin>) -> bool {
@@ -229,6 +250,7 @@ impl PartialEq for HyperView {
             && self.style == other.style
             && same_skin(&self.skin, &other.skin)
             && self.toast_levels == other.toast_levels
+            && same_picker(&self.files, &other.files)
             && self.revision == other.revision
     }
 }
@@ -308,6 +330,7 @@ impl Component for HyperView {
                     images,
                     style,
                     skin: self.skin.clone(),
+                    files: self.files.clone(),
                     revision,
                     closed,
                     in_row: false,
@@ -352,6 +375,7 @@ struct NodeView {
     images: ImagePolicy,
     style: Style,
     skin: Option<SharedSkin>,
+    files: Option<FilePicker>,
     revision: u64,
     closed: bool,
     /// Placed in a row, which lays it out beside its siblings.
@@ -367,6 +391,7 @@ impl PartialEq for NodeView {
             && self.images == other.images
             && self.style == other.style
             && same_skin(&self.skin, &other.skin)
+            && same_picker(&self.files, &other.files)
             && self.revision == other.revision
             && self.closed == other.closed
             && self.in_row == other.in_row
@@ -390,6 +415,7 @@ impl NodeView {
             images: self.images,
             style: self.style,
             skin: self.skin.clone(),
+            files: self.files.clone(),
             revision: self.revision,
             closed: self.closed,
             in_row: self.node.component == HeComponent::Row,
@@ -411,6 +437,44 @@ impl NodeView {
                 (host.try_borrow_mut(), controls.try_borrow_mut())
             {
                 controls.input(&mut *host, &node, input(value));
+            }
+            bump(rev);
+        }
+    }
+
+    /// Asks for the files of this `file` control, then hands them to the host. A cancelled
+    /// picker changes nothing.
+    fn pick(&self) -> impl FnMut(()) + 'static {
+        let (host, rev, picker) = (self.host.clone(), self.rev, self.files.clone());
+        let id = self.node.id.clone();
+        let request = FileRequest {
+            title: Some(attr_str(&self.node, "label")).filter(|label| !label.is_empty()),
+            accept: Some(attr_str(&self.node, "accept")).filter(|accept| !accept.is_empty()),
+            multiple: attr_bool(&self.node, "multiple", false),
+        };
+        move |()| {
+            let Some(picker) = picker.clone() else {
+                return;
+            };
+            let (host, id, picked) = (host.clone(), id.clone(), picker(request.clone()));
+            spawn(async move {
+                let Some(files) = picked.await else {
+                    return;
+                };
+                if let Ok(mut host) = host.try_borrow_mut() {
+                    host.pick_files(&id, files);
+                }
+                bump(rev);
+            });
+        }
+    }
+
+    /// Clears this `file` control, as picking no files does.
+    fn clear(&self) -> impl FnMut(()) + 'static {
+        let (host, rev, id) = (self.host.clone(), self.rev, self.node.id.clone());
+        move |()| {
+            if let Ok(mut host) = host.try_borrow_mut() {
+                host.pick_files(&id, Vec::new());
             }
             bump(rev);
         }
@@ -448,7 +512,7 @@ impl Component for NodeView {
         let form = node.children.iter().any(|c| {
             matches!(
                 c.component,
-                HeComponent::Input | HeComponent::Select | HeComponent::Slider
+                HeComponent::Input | HeComponent::Select | HeComponent::Slider | HeComponent::File
             )
         });
         let cross = match attr_str(node, "align").as_str() {
@@ -906,6 +970,70 @@ impl Component for NodeView {
                 .into_element();
                 labeled(node, control)
             }
+            HeComponent::File => {
+                let picked = self.value().map(|v| FileInfo::list(&v)).unwrap_or_default();
+                let multiple = attr_bool(node, "multiple", false);
+                let enabled =
+                    !self.closed && !attr_bool(node, "disabled", false) && self.files.is_some();
+                let choose = if picked.is_empty() {
+                    if multiple {
+                        "Choose files…"
+                    } else {
+                        "Choose a file…"
+                    }
+                } else if multiple {
+                    "Choose others…"
+                } else {
+                    "Choose another…"
+                };
+                let control = rect()
+                    .vertical()
+                    .width(Size::fill())
+                    .spacing(st.space_small)
+                    .children(picked.iter().map(|file| {
+                        rect()
+                            .key(&file.id)
+                            .horizontal()
+                            .width(Size::fill())
+                            .spacing(st.space_small)
+                            .cross_align(Alignment::Center)
+                            .child(txt(
+                                file.name.clone(),
+                                15.,
+                                colors.text_primary,
+                                FontWeight::NORMAL,
+                            ))
+                            .child(txt(
+                                size_text(file.size),
+                                13.,
+                                colors.text_secondary,
+                                FontWeight::NORMAL,
+                            ))
+                            .into_element()
+                    }))
+                    .child(
+                        rect()
+                            .horizontal()
+                            .content(Content::wrap_spacing(st.space_small))
+                            .spacing(st.space_small)
+                            .child(self.skin().button(ButtonProps {
+                                label: choose.to_string(),
+                                variant: ButtonVariant::Secondary,
+                                enabled,
+                                on_press: EventHandler::new(self.pick()),
+                            }))
+                            .maybe(!picked.is_empty(), |el| {
+                                el.child(self.skin().button(ButtonProps {
+                                    label: "Clear".to_string(),
+                                    variant: ButtonVariant::Plain,
+                                    enabled: !self.closed && !attr_bool(node, "disabled", false),
+                                    on_press: EventHandler::new(self.clear()),
+                                }))
+                            }),
+                    )
+                    .into_element();
+                labeled(node, control)
+            }
         }
     }
 
@@ -1012,6 +1140,7 @@ fn grows_in_row(node: &ResolvedTree) -> bool {
             | HeComponent::Input
             | HeComponent::Select
             | HeComponent::Slider
+            | HeComponent::File
             | HeComponent::Progress
             | HeComponent::Checkbox
             | HeComponent::Column
@@ -1361,6 +1490,21 @@ fn labeled(node: &ResolvedTree, control: Element) -> Element {
             el.child(txt(error, 12., colors.error, FontWeight::NORMAL))
         })
         .into_element()
+}
+
+/// A file's size, as people read it.
+fn size_text(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1000 {
+        return format!("{bytes} B");
+    }
+    let mut size = bytes as f64 / 1000.;
+    let mut unit = 0;
+    while size >= 1000. && unit < UNITS.len() - 1 {
+        size /= 1000.;
+        unit += 1;
+    }
+    format!("{size:.1} {}", UNITS[unit])
 }
 
 fn bump(mut rev: State<u64>) {

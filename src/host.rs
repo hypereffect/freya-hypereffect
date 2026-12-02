@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use hypereffect::{
     Log, LogType, Map, Value as Json,
-    client::{Client, ResolvedTree},
+    client::{Client, PickedFile, ResolvedTree},
 };
 use serde::Serialize;
 
@@ -20,6 +20,13 @@ pub trait HyperHost {
     /// Run the handler of element `id` for `event` (`onPress`, `onChange`, ...), and send the
     /// action it makes, if any.
     fn act(&mut self, id: &str, event: &str);
+
+    /// The user picked `files` in the `file` control `id` (none clears it): send their content,
+    /// then the action of its `onChange`. Hosts without file controls can leave it doing
+    /// nothing.
+    fn pick_files(&mut self, id: &str, files: Vec<PickedFile>) {
+        let _ = (id, files);
+    }
 
     /// Counts the changes the host made on its own, signals included: a signal may change (a
     /// checkbox ticked from elsewhere) while the tree does not, and the view redraws when this
@@ -171,6 +178,13 @@ impl HyperHost for ClientHost {
         self.report();
     }
 
+    fn pick_files(&mut self, id: &str, files: Vec<PickedFile>) {
+        for line in self.client.pick_files(id, files) {
+            (self.send)(line);
+        }
+        self.report();
+    }
+
     fn is_closed(&self) -> bool {
         !self.client.is_connected()
     }
@@ -251,6 +265,32 @@ mod tests {
 
         assert_eq!(host.take_logs().len(), 2);
         assert!(host.take_logs().is_empty());
+    }
+
+    #[test]
+    fn picked_files_go_before_the_action() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let log = sent.clone();
+        let mut host = ClientHost::new(move |line| log.borrow_mut().push(line));
+        host.receive(
+            b"element {\"id\":\"receipt\",\"type\":\"file\",\"bind\":\"receipt\",\"onChange\":{\"action\":\"check\"}}\n",
+        );
+        host.pick_files(
+            "receipt",
+            vec![PickedFile {
+                name: "a.txt".into(),
+                mime: "text/plain".into(),
+                data: b"hello".to_vec(),
+            }],
+        );
+
+        let sent = sent.borrow();
+        assert_eq!(sent.len(), 3, "hello, the file, the action");
+        assert!(sent[1].starts_with("file "));
+        assert!(sent[2].starts_with("action "));
+        let picked = host.value("receipt").unwrap();
+        assert_eq!(picked[0]["name"], json!("a.txt"));
+        assert_eq!(picked[0]["size"], json!(5));
     }
 
     #[test]

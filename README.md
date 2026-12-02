@@ -2,7 +2,7 @@
 
 A [Freya](https://freyaui.dev) renderer for [hypereffect](https://hypereffect.dev). The [`Client`](https://docs.rs/hypereffect/0.7.0/hypereffect/client/struct.Client.html) of the hypereffect crate keeps the element tree, signals and CEL; this crate draws the resolved tree with Freya's own components, in the colors of the app's Freya theme, and sends the user's actions back.
 
-Built against hypereffect `0.7.0` from crates.io.
+Built against hypereffect `0.7.0`, patched to the local checkout (`../hypereffect`) for the `file` component until a release has it.
 
 ```rust
 let host = Rc::new(RefCell::new(ClientHost::new(|line| send_to_server(line))));
@@ -15,6 +15,7 @@ HyperView::new(host.clone(), rev)
 
 - `HyperHost` is what the view draws: a tree, signals, a way to act. `ClientHost` is the ready-made one over a `Client` and a function that writes lines to the server; implement the trait to drive something else (a WebAssembly app in-process).
 - Images: `data:` URIs and remote `http(s)` URLs by default (`ImagePolicy`); files of the device (`file://`, absolute paths) are off unless enabled. Restrict further with `ImagePolicy::inline()` or `ImagePolicy::none()`. SVG images are drawn too, inline or remote.
+- `file` controls ask for files with the system dialog on desktops, filtered by their `accept`. Android has none: give the view a picker (`HyperView::file_picker`), or they cannot be operated. The host sends the content (`file` messages) before the action of `onChange` (`HyperHost::pick_files`).
 - Buttons that ask to open a URL do nothing unless the host decides what to do with them (`ClientHost::on_open`).
 - A server ending the session (`close`) leaves the last interface on screen, with its reason above it, and the user can no longer act on it.
 - The server's mistakes (`diagnostics`: a message it could not apply, an expression that failed) are printed to stderr, never shown in the interface; `ClientHost::on_diagnostic` sends them elsewhere.
