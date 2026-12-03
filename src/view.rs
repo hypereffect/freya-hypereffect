@@ -713,17 +713,27 @@ impl Component for NodeView {
                     .into_element()
             }
             HeComponent::Text => {
-                let (size, weight, color) = match attr_str(node, "variant").as_str() {
-                    "h1" => (24., FontWeight::BOLD, colors.text_primary),
-                    "h2" => (18., FontWeight::BOLD, colors.text_primary),
-                    "h3" => (16., FontWeight::BOLD, colors.text_primary),
-                    "caption" => (12., FontWeight::NORMAL, colors.text_secondary),
-                    "code" => (13., FontWeight::MEDIUM, colors.text_primary),
-                    _ => (15., FontWeight::NORMAL, colors.text_primary),
+                let text = attr_str(node, "text");
+                let selectable = |size, weight, color| {
+                    SelectableText::new()
+                        .span(text.clone())
+                        .font_size(size)
+                        .font_weight(weight)
+                        .color(color)
+                        .width(Size::fill())
+                        .into_element()
                 };
-                txt(attr_str(node, "text"), size, color, weight)
-                    .width(Size::fill())
-                    .into_element()
+                // Headings, captions and code can be selected and copied; body text stays a label.
+                match attr_str(node, "variant").as_str() {
+                    "h1" => selectable(24., FontWeight::BOLD, colors.text_primary),
+                    "h2" => selectable(18., FontWeight::BOLD, colors.text_primary),
+                    "h3" => selectable(16., FontWeight::BOLD, colors.text_primary),
+                    "caption" => selectable(12., FontWeight::NORMAL, colors.text_secondary),
+                    "code" => selectable(13., FontWeight::MEDIUM, colors.text_primary),
+                    _ => txt(text, 15., colors.text_primary, FontWeight::NORMAL)
+                        .width(Size::fill())
+                        .into_element(),
+                }
             }
             HeComponent::Notice => {
                 let color = tone_color(attr_str(node, "variant").as_str(), &colors);
