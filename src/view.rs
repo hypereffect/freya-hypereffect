@@ -1043,8 +1043,34 @@ impl Component for NodeView {
     }
 }
 
-pub(crate) fn palette() -> ColorsSheet {
-    get_theme_or_default().read().colors.clone()
+/// The theme colors the view draws with, copied out of the theme for the length of a render.
+#[derive(Clone, Copy)]
+pub(crate) struct Palette {
+    pub(crate) success: Color,
+    pub(crate) warning: Color,
+    pub(crate) error: Color,
+    pub(crate) info: Color,
+    pub(crate) text_primary: Color,
+    pub(crate) text_secondary: Color,
+    pub(crate) surface_secondary: Color,
+    pub(crate) surface_tertiary: Color,
+    pub(crate) border: Color,
+}
+
+pub(crate) fn palette() -> Palette {
+    let theme = get_theme_or_default();
+    let theme = theme.read();
+    Palette {
+        success: theme.color(ColorRole::Success),
+        warning: theme.color(ColorRole::Warning),
+        error: theme.color(ColorRole::Error),
+        info: theme.color(ColorRole::Info),
+        text_primary: theme.color(ColorRole::TextPrimary),
+        text_secondary: theme.color(ColorRole::TextSecondary),
+        surface_secondary: theme.color(ColorRole::SurfaceSecondary),
+        surface_tertiary: theme.color(ColorRole::SurfaceTertiary),
+        border: theme.color(ColorRole::Border),
+    }
 }
 
 pub(crate) fn txt(text: impl Into<String>, size: f32, color: Color, weight: FontWeight) -> Label {
@@ -1059,7 +1085,7 @@ pub(crate) fn txt(text: impl Into<String>, size: f32, color: Color, weight: Font
 fn render_toast(
     toast: Toast,
     style: Style,
-    colors: &ColorsSheet,
+    colors: &Palette,
     on_press: impl FnMut(Event<PressEventData>) + 'static,
 ) -> Element {
     let Toast { id, log } = toast;
@@ -1557,7 +1583,7 @@ fn justify(node: &ResolvedTree) -> Alignment {
     }
 }
 
-fn tone_color(variant: &str, colors: &ColorsSheet) -> Color {
+fn tone_color(variant: &str, colors: &Palette) -> Color {
     match variant {
         "success" => colors.success,
         "warning" => colors.warning,
@@ -1567,7 +1593,7 @@ fn tone_color(variant: &str, colors: &ColorsSheet) -> Color {
     }
 }
 
-fn log_color(kind: LogType, colors: &ColorsSheet) -> Color {
+fn log_color(kind: LogType, colors: &Palette) -> Color {
     match kind {
         LogType::Warning => colors.warning,
         LogType::Error => colors.error,

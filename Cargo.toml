@@ -1,6 +1,6 @@
 [package]
 name = "freya-hypereffect"
-version = "0.2.4"
+version = "0.3.0"
 edition = "2024"
 description = "A Freya renderer for hypereffect, drawn with Freya's own components and theme."
 license = "MIT"
@@ -13,7 +13,7 @@ categories = ["gui"]
 [dependencies]
 freya = { version = "0.6.0-alpha", features = ["remote-asset"] }
 freya-components = { version = "0.6.0-alpha.1", features = ["remote-asset"] }
-hypereffect = "0.7.0"
+hypereffect = "0.8.0"
 serde = "1"
 base64 = "0.22"
 bytes = "1"
@@ -24,7 +24,3 @@ rfd = "0.17"
 
 [dev-dependencies]
 freya-testing = "0.6.0-alpha"
-
-# The `file` component is not released yet.
-[patch.crates-io]
-hypereffect = { path = "../hypereffect/rust/hypereffect" }

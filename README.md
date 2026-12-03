@@ -1,8 +1,8 @@
 # freya-hypereffect
 
-A [Freya](https://freyaui.dev) renderer for [hypereffect](https://hypereffect.dev). The [`Client`](https://docs.rs/hypereffect/0.7.0/hypereffect/client/struct.Client.html) of the hypereffect crate keeps the element tree, signals and CEL; this crate draws the resolved tree with Freya's own components, in the colors of the app's Freya theme, and sends the user's actions back.
+A [Freya](https://freyaui.dev) renderer for [hypereffect](https://hypereffect.dev). The [`Client`](https://docs.rs/hypereffect/0.8.0/hypereffect/client/struct.Client.html) of the hypereffect crate keeps the element tree, signals and CEL; this crate draws the resolved tree with Freya's own components, in the colors of the app's Freya theme, and sends the user's actions back.
 
-Built against hypereffect `0.7.0`, patched to the local checkout (`../hypereffect`) for the `file` component until a release has it.
+Built against hypereffect `0.8.0`.
 
 ```rust
 let host = Rc::new(RefCell::new(ClientHost::new(|line| send_to_server(line))));
