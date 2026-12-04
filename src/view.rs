@@ -355,11 +355,12 @@ impl Component for HyperView {
                         .width(Size::percent(80.))
                         .max_width(Size::px(360.))
                         .children(shown.into_iter().map(|toast| {
-                            let id = toast.id;
-                            let mut toasts = toasts;
-                            render_toast(toast, style, &colors, move |_| {
-                                toasts.write().retain(|toast| toast.id != id);
-                            })
+                            ToastView {
+                                toast,
+                                style,
+                                toasts,
+                            }
+                            .into_element()
                         })),
                 )
             })
@@ -1091,36 +1092,75 @@ pub(crate) fn txt(text: impl Into<String>, size: f32, color: Color, weight: Font
         .text(text.into())
 }
 
-/// One log, colored by its level, in the toast stack.
-fn render_toast(
+/// How far a toast is swiped sideways before letting go removes it.
+const SWIPE_AWAY: f32 = 80.;
+/// Less movement than this is a tap, which removes it too.
+const TAP_SLOP: f32 = 6.;
+
+/// One log, colored by its level, in the toast stack. Tapping it or swiping it sideways removes
+/// it.
+#[derive(PartialEq)]
+struct ToastView {
     toast: Toast,
     style: Style,
-    colors: &Palette,
-    on_press: impl FnMut(Event<PressEventData>) + 'static,
-) -> Element {
-    let Toast { id, log } = toast;
-    let Log {
-        summary,
-        detail,
-        kind,
-    } = log;
-    let color = log_color(kind, colors);
-    rect()
-        .key(DiffKey::U64(id))
-        .vertical()
-        .width(Size::fill())
-        .spacing(2.)
-        .padding((style.space_small, style.space_medium))
-        .corner_radius(style.radius)
-        .background(color.with_a(40))
-        .border(Border::new().fill(color.with_a(120)).width(1.))
-        .cursor(CursorIcon::Pointer)
-        .on_press(on_press)
-        .child(txt(summary, 14., color, FontWeight::SEMI_BOLD))
-        .map(detail, |el, detail| {
-            el.child(txt(detail, 12., colors.text_secondary, FontWeight::NORMAL))
-        })
-        .into_element()
+    toasts: State<Vec<Toast>>,
+}
+
+impl Component for ToastView {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let style = self.style;
+        let mut toasts = self.toasts;
+        let Toast { id, log } = self.toast.clone();
+        let Log {
+            summary,
+            detail,
+            kind,
+        } = log;
+        let color = log_color(kind, &colors);
+        // Where the pointer went down, while it is down on this toast.
+        let mut start = use_state(|| None::<f64>);
+        let mut offset = use_state(|| 0f32);
+
+        rect()
+            .key(DiffKey::U64(id))
+            .vertical()
+            .width(Size::fill())
+            .spacing(2.)
+            .padding((style.space_small, style.space_medium))
+            .corner_radius(style.radius)
+            .background(color.with_a(40))
+            .border(Border::new().fill(color.with_a(120)).width(1.))
+            .cursor(CursorIcon::Pointer)
+            .offset_x(offset())
+            .opacity((1. - offset().abs() / (SWIPE_AWAY * 2.)).max(0.2))
+            .on_pointer_down(move |e: Event<PointerEventData>| {
+                if e.data().is_primary() {
+                    start.set(Some(e.global_location().x));
+                }
+            })
+            .on_global_pointer_move(move |e: Event<PointerEventData>| {
+                if let Some(x) = start() {
+                    offset.set((e.global_location().x - x) as f32);
+                }
+            })
+            .on_global_pointer_up(move |_| {
+                if start().is_none() {
+                    return;
+                }
+                start.set(None);
+                let moved = offset().abs();
+                if moved < TAP_SLOP || moved >= SWIPE_AWAY {
+                    toasts.write().retain(|toast| toast.id != id);
+                } else {
+                    offset.set(0.);
+                }
+            })
+            .child(txt(summary, 14., color, FontWeight::SEMI_BOLD))
+            .map(detail, |el, detail| {
+                el.child(txt(detail, 12., colors.text_secondary, FontWeight::NORMAL))
+            })
+    }
 }
 
 /// A button that is highlighted while it is the current choice of a set.
