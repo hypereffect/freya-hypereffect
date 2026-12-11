@@ -1,6 +1,6 @@
 [package]
 name = "freya-hypereffect"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2024"
 description = "A Freya renderer for hypereffect, drawn with Freya's own components and theme."
 license = "MIT"
@@ -11,16 +11,19 @@ keywords = ["gui", "ui", "hypereffect", "freya"]
 categories = ["gui"]
 
 [dependencies]
-freya = { version = "0.6.0-alpha.3", features = ["remote-asset"] }
-freya-components = { version = "0.6.0-alpha.3", features = ["remote-asset"] }
+freya = { version = "0.6.0-alpha.4", features = ["remote-asset"] }
+freya-components = { version = "0.6.0-alpha.4", features = ["remote-asset"] }
 hypereffect = "0.8.0"
 serde = "1"
 base64 = "0.22"
 bytes = "1"
+# Not used directly: freya-winit 0.6.0-alpha.4 does not build with winit 0.31.0-beta.5, which
+# changed `run_app`, and Freya's own requirement lets it in.
+winit = { version = "=0.31.0-beta.4", default-features = false }
 
 # The file dialog of `file` controls, where there is one. Freya already builds it.
 [target.'cfg(not(any(target_os = "android", target_arch = "wasm32")))'.dependencies]
 rfd = "0.17"
 
 [dev-dependencies]
-freya-testing = "0.6.0-alpha.3"
+freya-testing = "0.6.0-alpha.4"

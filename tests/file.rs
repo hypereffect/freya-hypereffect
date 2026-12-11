@@ -35,7 +35,7 @@ fn picked_files_are_sent_then_shown() {
     let (mut runner, _) = TestingRunner::new(app, Size2D::new(600., 400.), |_| {}, 1.0);
     runner.poll(Duration::from_millis(16), Duration::from_millis(500));
     // the control's only button, at the top left
-    runner.click_cursor((40., 15.));
+    runner.click_at((40., 15.));
     runner.poll(Duration::from_millis(16), Duration::from_millis(500));
 
     let sent = sent.borrow();

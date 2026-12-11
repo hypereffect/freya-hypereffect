@@ -27,7 +27,7 @@ fn a_press_outside_a_dialog_dismisses_it() {
     let (mut runner, _) = TestingRunner::new(app, Size2D::new(900., 700.), |_| {}, 1.0);
     runner.poll(Duration::from_millis(16), Duration::from_millis(500));
     let before = sent.borrow().len();
-    runner.click_cursor((20., 680.));
+    runner.click_at((20., 680.));
     runner.poll(Duration::from_millis(16), Duration::from_millis(300));
     let after: Vec<String> = sent.borrow()[before..].to_vec();
     assert!(
