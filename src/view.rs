@@ -16,8 +16,9 @@ use crate::{
     controls::{Controls, Input as UserInput, slider_value},
     files::{FilePicker, FileRequest, system_picker},
     skin::{
-        ButtonProps, ButtonVariant, CardProps, CheckboxProps, InputProps, ProgressProps,
-        SharedSkin, Skin, StockSkin,
+        BadgeProps, ButtonProps, ButtonVariant, CardProps, CheckboxProps, Choice, FieldProps,
+        InputProps, NoticeProps, ProgressProps, SelectProps, SelectVariant, SharedSkin, Skin,
+        SliderProps, StockSkin, TabsProps, TextProps, TextVariant, Tone,
     },
 };
 
@@ -481,6 +482,16 @@ impl NodeView {
         }
     }
 
+    /// A control, with its label and error around it.
+    fn labeled(&self, control: Element) -> Element {
+        let text = |name| Some(attr_str(&self.node, name)).filter(|text| !text.is_empty());
+        self.skin().field(FieldProps {
+            label: text("label"),
+            error: text("error"),
+            control,
+        })
+    }
+
     /// A control's value, as [`Controls::value`].
     fn value(&self) -> Option<Json> {
         self.controls
@@ -625,20 +636,19 @@ impl Component for NodeView {
                     return rect().into_element();
                 };
 
-                let mut bar = rect()
-                    .horizontal()
-                    .width(Size::fill())
-                    .content(Content::wrap_spacing(st.space_small))
-                    .spacing(st.space_small);
-                for tab in &tabs {
-                    let pick = tab.id.clone();
-                    bar = bar.child(choice(
-                        attr_str(tab, "label"),
-                        tab.id == current.id,
-                        !self.closed,
-                        self.on(move |_: Event<PressEventData>| UserInput::Tab(pick.clone())),
-                    ));
-                }
+                let bar = self.skin().tabs(TabsProps {
+                    tabs: tabs
+                        .iter()
+                        .map(|tab| Choice {
+                            value: tab.id.clone(),
+                            label: attr_str(tab, "label"),
+                        })
+                        .collect(),
+                    selected: current.id.clone(),
+                    enabled: !self.closed,
+                    on_select: EventHandler::new(self.on(UserInput::Tab)),
+                    style: st,
+                });
                 rect()
                     .vertical()
                     .width(Size::fill())
@@ -713,57 +723,27 @@ impl Component for NodeView {
                     })
                     .into_element()
             }
-            HeComponent::Text => {
-                let text = attr_str(node, "text");
-                let selectable = |size, weight, color| {
-                    SelectableText::new()
-                        .span(text.clone())
-                        .font_size(size)
-                        .font_weight(weight)
-                        .color(color)
-                        .width(Size::fill())
-                        .into_element()
-                };
-                // Headings, captions and code can be selected and copied; body text stays a label.
-                match attr_str(node, "variant").as_str() {
-                    "h1" => selectable(24., FontWeight::BOLD, colors.text_primary),
-                    "h2" => selectable(18., FontWeight::BOLD, colors.text_primary),
-                    "h3" => selectable(16., FontWeight::BOLD, colors.text_primary),
-                    "caption" => selectable(12., FontWeight::NORMAL, colors.text_secondary),
-                    "code" => selectable(13., FontWeight::MEDIUM, colors.text_primary),
-                    _ => txt(text, 15., colors.text_primary, FontWeight::NORMAL)
-                        .width(Size::fill())
-                        .into_element(),
-                }
-            }
-            HeComponent::Notice => {
-                let color = tone_color(attr_str(node, "variant").as_str(), &colors);
-                rect()
-                    .width(Size::fill())
-                    .corner_radius(st.radius)
-                    .background(color.with_a(40))
-                    .padding(st.space_medium)
-                    .spacing(2.)
-                    .maybe(!attr_str(node, "title").is_empty(), |el| {
-                        el.child(txt(
-                            attr_str(node, "title"),
-                            15.,
-                            color,
-                            FontWeight::SEMI_BOLD,
-                        ))
-                    })
-                    .child(txt(attr_str(node, "text"), 13., color, FontWeight::NORMAL))
-                    .into_element()
-            }
-            HeComponent::Badge => {
-                let color = tone_color(attr_str(node, "variant").as_str(), &colors);
-                rect()
-                    .padding((3., 8.))
-                    .corner_radius(99.)
-                    .background(color.with_a(40))
-                    .child(txt(attr_str(node, "text"), 11., color, FontWeight::BOLD))
-                    .into_element()
-            }
+            HeComponent::Text => self.skin().text(TextProps {
+                text: attr_str(node, "text"),
+                variant: match attr_str(node, "variant").as_str() {
+                    "h1" => TextVariant::H1,
+                    "h2" => TextVariant::H2,
+                    "h3" => TextVariant::H3,
+                    "caption" => TextVariant::Caption,
+                    "code" => TextVariant::Code,
+                    _ => TextVariant::Body,
+                },
+            }),
+            HeComponent::Notice => self.skin().notice(NoticeProps {
+                title: Some(attr_str(node, "title")).filter(|title| !title.is_empty()),
+                text: attr_str(node, "text"),
+                tone: tone(node),
+                style: st,
+            }),
+            HeComponent::Badge => self.skin().badge(BadgeProps {
+                text: attr_str(node, "text"),
+                tone: tone(node),
+            }),
             HeComponent::Image => {
                 let alt = attr_str(node, "alt");
                 let src = attr_str(node, "src");
@@ -826,11 +806,7 @@ impl Component for NodeView {
                 };
                 image_placeholder(&alt, st.radius, width, height)
             }
-            HeComponent::Divider => rect()
-                .width(Size::fill())
-                .height(Size::px(1.))
-                .background(colors.border)
-                .into_element(),
+            HeComponent::Divider => self.skin().divider(),
             HeComponent::Progress => {
                 let fraction = node
                     .attrs
@@ -872,10 +848,7 @@ impl Component for NodeView {
                     on_submit: EventHandler::new(self.on(|_: String| UserInput::Submit)),
                 });
                 // keyed: its editor and focus stay its own as others come and go
-                labeled(
-                    node,
-                    rect().key(&node.id).width(Size::fill()).child(field).into(),
-                )
+                self.labeled(rect().key(&node.id).width(Size::fill()).child(field).into())
             }
             HeComponent::Checkbox => {
                 let checked = self.value().and_then(|v| v.as_bool()).unwrap_or(false);
@@ -889,74 +862,27 @@ impl Component for NodeView {
                 })
             }
             HeComponent::Select => {
-                let options = select_options(node);
-                let current = self
+                let options: Vec<Choice> = select_options(node)
+                    .into_iter()
+                    .map(|(value, label)| Choice { value, label })
+                    .collect();
+                let selected = self
                     .value()
                     .and_then(|v| v.as_str().map(str::to_owned))
-                    .filter(|value| options.iter().any(|(v, _)| v == value));
-                let is = |value: &str| current.as_deref() == Some(value);
-                let enabled = !self.closed && !attr_bool(node, "disabled", false);
-                let pick = |value: &str| {
-                    let value = value.to_owned();
-                    self.on(move |_: Event<PressEventData>| UserInput::Select(value.clone()))
-                };
-                let control: Element = match attr_str(node, "variant").as_str() {
-                    "radio" => rect()
-                        .vertical()
-                        .width(Size::fill())
-                        .spacing(st.space_small)
-                        .children(options.iter().map(|(value, label)| {
-                            radio_row(label.clone(), is(value), enabled, pick(value))
-                        }))
-                        .into_element(),
-                    "segmented" => SegmentedButton::new()
-                        .children(options.iter().map(|(value, label)| {
-                            ButtonSegment::new()
-                                .key(value)
-                                .selected(is(value))
-                                .enabled(enabled)
-                                .cursor(CursorIcon::Pointer)
-                                .on_press(pick(value))
-                                .child(label.clone())
-                                .into_element()
-                        }))
-                        .into_element(),
-                    _ => {
-                        let shown = options
-                            .iter()
-                            .find(|(value, _)| is(value))
-                            .map_or("Choose…".to_string(), |(_, label)| label.clone());
-                        if enabled {
-                            Select::new()
-                                .selected_item(txt(
-                                    shown,
-                                    15.,
-                                    colors.text_primary,
-                                    FontWeight::NORMAL,
-                                ))
-                                .children(options.iter().map(|(value, label)| {
-                                    MenuItem::new()
-                                        .selected(is(value))
-                                        .on_press(pick(value))
-                                        .child(txt(
-                                            label.clone(),
-                                            15.,
-                                            colors.text_primary,
-                                            FontWeight::NORMAL,
-                                        ))
-                                        .into_element()
-                                }))
-                                .into_element()
-                        } else {
-                            Button::new()
-                                .outline()
-                                .enabled(false)
-                                .child(shown)
-                                .into_element()
-                        }
-                    }
-                };
-                labeled(node, control)
+                    .filter(|value| options.iter().any(|option| option.value == *value));
+                let control = self.skin().select(SelectProps {
+                    options,
+                    selected,
+                    variant: match attr_str(node, "variant").as_str() {
+                        "radio" => SelectVariant::Radio,
+                        "segmented" => SelectVariant::Segmented,
+                        _ => SelectVariant::Menu,
+                    },
+                    enabled: !self.closed && !attr_bool(node, "disabled", false),
+                    on_select: EventHandler::new(self.on(UserInput::Select)),
+                    style: st,
+                });
+                self.labeled(control)
             }
             HeComponent::Slider => {
                 let min = attr_num(node, "min").unwrap_or(0.);
@@ -967,19 +893,19 @@ impl Component for NodeView {
                     .and_then(|v| v.as_f64())
                     .unwrap_or(min)
                     .clamp(min, max);
-                let percent = if max > min {
-                    (value - min) / (max - min) * 100.
+                let fraction = if max > min {
+                    (value - min) / (max - min)
                 } else {
                     0.
                 };
-                let control = Slider::new(self.on(move |percent: f64| {
-                    UserInput::Slide(slider_value(percent, min, max, step))
-                }))
-                .value(percent)
-                .enabled(!self.closed && !attr_bool(node, "disabled", false))
-                .size(Size::fill())
-                .into_element();
-                labeled(node, control)
+                let control = self.skin().slider(SliderProps {
+                    fraction,
+                    enabled: !self.closed && !attr_bool(node, "disabled", false),
+                    on_change: EventHandler::new(self.on(move |fraction: f64| {
+                        UserInput::Slide(slider_value(fraction * 100., min, max, step))
+                    })),
+                });
+                self.labeled(control)
             }
             HeComponent::File => {
                 let picked = self.value().map(|v| FileInfo::list(&v)).unwrap_or_default();
@@ -1043,7 +969,7 @@ impl Component for NodeView {
                             }),
                     )
                     .into_element();
-                labeled(node, control)
+                self.labeled(control)
             }
         }
     }
@@ -1161,45 +1087,6 @@ impl Component for ToastView {
                 el.child(txt(detail, 12., colors.text_secondary, FontWeight::NORMAL))
             })
     }
-}
-
-/// A button that is highlighted while it is the current choice of a set.
-fn choice(
-    text: String,
-    current: bool,
-    enabled: bool,
-    on: impl FnMut(Event<PressEventData>) + 'static,
-) -> Element {
-    let button = Button::new()
-        .enabled(enabled)
-        .cursor(CursorIcon::Pointer)
-        .on_press(on);
-    if current {
-        button.filled().child(text).into_element()
-    } else {
-        button.outline().child(text).into_element()
-    }
-}
-
-/// One option of a set of which one is chosen, all of the row pressable.
-fn radio_row(
-    text: String,
-    selected: bool,
-    enabled: bool,
-    on: impl FnMut(Event<PressEventData>) + 'static,
-) -> Element {
-    let colors = palette();
-    rect()
-        .horizontal()
-        .spacing(10.)
-        .cross_align(Alignment::Center)
-        .maybe(!enabled, |el| el.opacity(0.45))
-        .a11y_role(AccessibilityRole::RadioButton)
-        .a11y_focusable(enabled)
-        .maybe(enabled, |el| el.on_press(on))
-        .child(RadioItem::new().selected(selected))
-        .child(txt(text, 15., colors.text_primary, FontWeight::NORMAL))
-        .into_element()
 }
 
 fn visible(node: &ResolvedTree) -> bool {
@@ -1550,24 +1437,6 @@ impl Component for SvgPicture {
     }
 }
 
-fn labeled(node: &ResolvedTree, control: Element) -> Element {
-    let colors = palette();
-    let label = attr_str(node, "label");
-    let error = attr_str(node, "error");
-    rect()
-        .vertical()
-        .width(Size::fill())
-        .spacing(2.)
-        .maybe(!label.is_empty(), |el| {
-            el.child(txt(label, 13., colors.text_secondary, FontWeight::MEDIUM))
-        })
-        .child(control)
-        .maybe(!error.is_empty(), |el| {
-            el.child(txt(error, 12., colors.error, FontWeight::NORMAL))
-        })
-        .into_element()
-}
-
 /// A file's size, as people read it.
 fn size_text(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
@@ -1633,13 +1502,14 @@ fn justify(node: &ResolvedTree) -> Alignment {
     }
 }
 
-fn tone_color(variant: &str, colors: &Palette) -> Color {
-    match variant {
-        "success" => colors.success,
-        "warning" => colors.warning,
-        "failure" => colors.error,
-        "info" => colors.info,
-        _ => colors.text_secondary,
+/// The tone of a notice or a badge, by its variant.
+fn tone(node: &ResolvedTree) -> Tone {
+    match attr_str(node, "variant").as_str() {
+        "success" => Tone::Success,
+        "warning" => Tone::Warning,
+        "failure" => Tone::Failure,
+        "info" => Tone::Info,
+        _ => Tone::Neutral,
     }
 }
 

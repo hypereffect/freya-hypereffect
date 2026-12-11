@@ -13,6 +13,7 @@ let rev = use_state(|| 0u64);
 HyperView::new(host.clone(), rev)
 ```
 
+- Skins (`HyperView::skin`) draw it in an app's own look: buttons, fields, checkboxes, selects, sliders, the bar of tabs, cards, notices, badges, text, dividers, progress, and the label and error around a field. A skin overrides only what it wants; the rest is drawn with Freya's components in the theme's colors (`StockSkin`). `code` text is monospaced, as the protocol says.
 - `HyperHost` is what the view draws: a tree, signals, a way to act. `ClientHost` is the ready-made one over a `Client` and a function that writes lines to the server; implement the trait to drive something else (a WebAssembly app in-process).
 - Images: `data:` URIs and remote `http(s)` URLs by default (`ImagePolicy`); files of the device (`file://`, absolute paths) are off unless enabled. Restrict further with `ImagePolicy::inline()` or `ImagePolicy::none()`. SVG images are drawn too, inline or remote.
 - `file` controls ask for files with the system dialog on desktops, filtered by their `accept`. Android has none: give the view a picker (`HyperView::file_picker`), or they cannot be operated. The host sends the content (`file` messages) before the action of `onChange` (`HyperHost::pick_files`).

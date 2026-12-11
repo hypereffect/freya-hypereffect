@@ -1,16 +1,25 @@
-//! What the view draws its controls with. The [`StockSkin`] uses Freya's own components in the
-//! colors of the theme; implement [`Skin`] to draw some or all of them yourself and hand it to
+//! What the view draws with. The [`StockSkin`] uses Freya's own components in the colors of the
+//! theme; implement [`Skin`] to draw some or all of it yourself and hand it to
 //! [`HyperView::skin`](crate::HyperView::skin). Every method has the stock drawing as its default,
-//! so a skin only writes the controls it wants to change.
+//! so a skin only writes what it wants to change.
 //!
-//! The view keeps what the controls mean (binding them to signals, running the handlers, labels
-//! and errors around fields); a skin only gives them a look and calls the handlers it is given.
+//! A skin draws the controls (buttons, fields, checkboxes, selects, sliders, the bar of tabs),
+//! the boxes (cards, notices, badges), text, dividers, progress, and the label and error around a
+//! field. The view keeps what they mean (binding them to signals, running the handlers) and the
+//! layout (rows, columns, lists, dialogs, images); a skin only gives them a look and calls the
+//! handlers it is given.
+//!
+//! Skin methods are called while the view renders, a varying number of times: they must not use
+//! hooks (`use_*`). Reading the theme or other context is fine.
 
 use std::rc::Rc;
 
 use freya::prelude::*;
 
 use crate::view::{Style, palette, txt};
+
+/// The font family of `code` text: monospaced, as the protocol says it is.
+pub const MONOSPACE: &str = "monospace";
 
 /// Which kind of button an element asks for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -72,8 +81,155 @@ pub struct ProgressProps {
     pub style: Style,
 }
 
-/// How the view's controls look.
+/// Which kind of text a `text` element is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextVariant {
+    H1,
+    H2,
+    H3,
+    Body,
+    /// Secondary, lower-emphasis text.
+    Caption,
+    /// Monospaced.
+    Code,
+}
+
+pub struct TextProps {
+    pub text: String,
+    pub variant: TextVariant,
+}
+
+/// The semantic variant of a notice or a badge.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tone {
+    /// No variant, or one the view does not know.
+    Neutral,
+    Info,
+    Success,
+    Warning,
+    Failure,
+}
+
+impl Tone {
+    /// The theme's color for it: its `info`, `success`, `warning` or `error` role, or secondary
+    /// text for [`Tone::Neutral`].
+    pub fn color(self) -> Color {
+        let colors = palette();
+        match self {
+            Tone::Neutral => colors.text_secondary,
+            Tone::Info => colors.info,
+            Tone::Success => colors.success,
+            Tone::Warning => colors.warning,
+            Tone::Failure => colors.error,
+        }
+    }
+}
+
+pub struct NoticeProps {
+    pub title: Option<String>,
+    pub text: String,
+    pub tone: Tone,
+    pub style: Style,
+}
+
+pub struct BadgeProps {
+    pub text: String,
+    pub tone: Tone,
+}
+
+/// How a `select` asks for its choice.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SelectVariant {
+    /// A dropdown (the default).
+    Menu,
+    /// Every option at once, one under the other.
+    Radio,
+    /// Every option at once, side by side.
+    Segmented,
+}
+
+/// One option of a select, or one tab of a bar of tabs.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Choice {
+    /// What is written to the signal (a tab's id).
+    pub value: String,
+    pub label: String,
+}
+
+pub struct SelectProps {
+    pub options: Vec<Choice>,
+    /// The chosen option's value, if one of the options is chosen.
+    pub selected: Option<String>,
+    pub variant: SelectVariant,
+    pub enabled: bool,
+    /// Choose the option with this value; the view writes it.
+    pub on_select: EventHandler<String>,
+    pub style: Style,
+}
+
+pub struct SliderProps {
+    /// Where it is, from 0 to 1.
+    pub fraction: f64,
+    pub enabled: bool,
+    /// The user moved it here, from 0 to 1; the view steps it and writes the value.
+    pub on_change: EventHandler<f64>,
+}
+
+/// The bar of a `tabs` element; the view draws the selected tab under it.
+pub struct TabsProps {
+    pub tabs: Vec<Choice>,
+    /// The id of the tab shown.
+    pub selected: String,
+    pub enabled: bool,
+    /// Show the tab with this id.
+    pub on_select: EventHandler<String>,
+    pub style: Style,
+}
+
+/// A control with what the view writes around it: the control's label and error.
+pub struct FieldProps {
+    pub label: Option<String>,
+    pub error: Option<String>,
+    pub control: Element,
+}
+
+/// How the view looks.
 pub trait Skin {
+    fn text(&self, props: TextProps) -> Element {
+        stock_text(props)
+    }
+
+    fn notice(&self, props: NoticeProps) -> Element {
+        stock_notice(props)
+    }
+
+    fn badge(&self, props: BadgeProps) -> Element {
+        stock_badge(props)
+    }
+
+    fn divider(&self) -> Element {
+        stock_divider()
+    }
+
+    /// The label and error around a field, a select, a slider or a file control.
+    fn field(&self, props: FieldProps) -> Element {
+        stock_field(props)
+    }
+
+    /// The choice itself: its label and error are drawn around it by [`Skin::field`].
+    fn select(&self, props: SelectProps) -> Element {
+        stock_select(props)
+    }
+
+    /// The slider itself: its label and error are drawn around it by [`Skin::field`].
+    fn slider(&self, props: SliderProps) -> Element {
+        stock_slider(props)
+    }
+
+    fn tabs(&self, props: TabsProps) -> Element {
+        stock_tabs(props)
+    }
+
     fn button(&self, props: ButtonProps) -> Element {
         stock_button(props)
     }
@@ -82,7 +238,7 @@ pub trait Skin {
         stock_card(props)
     }
 
-    /// The field itself: its label and error are drawn around it by the view.
+    /// The field itself: its label and error are drawn around it by [`Skin::field`].
     fn input(&self, props: InputProps) -> Element {
         stock_input(props)
     }
@@ -285,5 +441,214 @@ fn stock_progress(props: ProgressProps) -> Element {
             el.child(txt(label, 13., colors.text_secondary, FontWeight::NORMAL))
         })
         .child(bar)
+        .into_element()
+}
+
+fn stock_text(props: TextProps) -> Element {
+    let colors = palette();
+    let TextProps { text, variant } = props;
+    let selectable = |size, weight, color| {
+        SelectableText::new()
+            .span(text.clone())
+            .font_size(size)
+            .font_weight(weight)
+            .color(color)
+            .width(Size::fill())
+    };
+    // Headings, captions and code can be selected and copied; body text stays a label.
+    match variant {
+        TextVariant::H1 => selectable(24., FontWeight::BOLD, colors.text_primary).into_element(),
+        TextVariant::H2 => selectable(18., FontWeight::BOLD, colors.text_primary).into_element(),
+        TextVariant::H3 => selectable(16., FontWeight::BOLD, colors.text_primary).into_element(),
+        TextVariant::Caption => {
+            selectable(12., FontWeight::NORMAL, colors.text_secondary).into_element()
+        }
+        TextVariant::Code => selectable(13., FontWeight::NORMAL, colors.text_primary)
+            .font_family(MONOSPACE)
+            .into_element(),
+        TextVariant::Body => txt(text, 15., colors.text_primary, FontWeight::NORMAL)
+            .width(Size::fill())
+            .into_element(),
+    }
+}
+
+fn stock_notice(props: NoticeProps) -> Element {
+    let color = props.tone.color();
+    rect()
+        .width(Size::fill())
+        .corner_radius(props.style.radius)
+        .background(color.with_a(40))
+        .padding(props.style.space_medium)
+        .spacing(2.)
+        .map(props.title, |el, title| {
+            el.child(txt(title, 15., color, FontWeight::SEMI_BOLD))
+        })
+        .child(txt(props.text, 13., color, FontWeight::NORMAL))
+        .into_element()
+}
+
+fn stock_badge(props: BadgeProps) -> Element {
+    let color = props.tone.color();
+    rect()
+        .padding((3., 8.))
+        .corner_radius(99.)
+        .background(color.with_a(40))
+        .child(txt(props.text, 11., color, FontWeight::BOLD))
+        .into_element()
+}
+
+fn stock_divider() -> Element {
+    rect()
+        .width(Size::fill())
+        .height(Size::px(1.))
+        .background(palette().border)
+        .into_element()
+}
+
+fn stock_field(props: FieldProps) -> Element {
+    let colors = palette();
+    rect()
+        .vertical()
+        .width(Size::fill())
+        .spacing(2.)
+        .map(props.label, |el, label| {
+            el.child(txt(label, 13., colors.text_secondary, FontWeight::MEDIUM))
+        })
+        .child(props.control)
+        .map(props.error, |el, error| {
+            el.child(txt(error, 12., colors.error, FontWeight::NORMAL))
+        })
+        .into_element()
+}
+
+fn stock_select(props: SelectProps) -> Element {
+    let colors = palette();
+    let SelectProps {
+        options,
+        selected,
+        variant,
+        enabled,
+        on_select,
+        style,
+    } = props;
+    let is = |value: &str| selected.as_deref() == Some(value);
+    let pick = |value: &str| {
+        let (value, on_select) = (value.to_owned(), on_select.clone());
+        move |_: Event<PressEventData>| on_select.call(value.clone())
+    };
+    match variant {
+        SelectVariant::Radio => rect()
+            .vertical()
+            .width(Size::fill())
+            .spacing(style.space_small)
+            .children(options.iter().map(|option| {
+                radio_row(
+                    option.label.clone(),
+                    is(&option.value),
+                    enabled,
+                    pick(&option.value),
+                )
+            }))
+            .into_element(),
+        SelectVariant::Segmented => SegmentedButton::new()
+            .children(options.iter().map(|option| {
+                ButtonSegment::new()
+                    .key(&option.value)
+                    .selected(is(&option.value))
+                    .enabled(enabled)
+                    .cursor(CursorIcon::Pointer)
+                    .on_press(pick(&option.value))
+                    .child(option.label.clone())
+                    .into_element()
+            }))
+            .into_element(),
+        SelectVariant::Menu => {
+            let shown = options
+                .iter()
+                .find(|option| is(&option.value))
+                .map_or("Choose…".to_string(), |option| option.label.clone());
+            if !enabled {
+                return Button::new()
+                    .outline()
+                    .enabled(false)
+                    .child(shown)
+                    .into_element();
+            }
+            Select::new()
+                .selected_item(txt(shown, 15., colors.text_primary, FontWeight::NORMAL))
+                .children(options.iter().map(|option| {
+                    MenuItem::new()
+                        .selected(is(&option.value))
+                        .on_press(pick(&option.value))
+                        .child(txt(
+                            option.label.clone(),
+                            15.,
+                            colors.text_primary,
+                            FontWeight::NORMAL,
+                        ))
+                        .into_element()
+                }))
+                .into_element()
+        }
+    }
+}
+
+/// One option of a set of which one is chosen, all of the row pressable.
+fn radio_row(
+    text: String,
+    selected: bool,
+    enabled: bool,
+    on: impl FnMut(Event<PressEventData>) + 'static,
+) -> Element {
+    let colors = palette();
+    rect()
+        .horizontal()
+        .spacing(10.)
+        .cross_align(Alignment::Center)
+        .maybe(!enabled, |el| el.opacity(0.45))
+        .a11y_role(AccessibilityRole::RadioButton)
+        .a11y_focusable(enabled)
+        .maybe(enabled, |el| el.on_press(on))
+        .child(RadioItem::new().selected(selected))
+        .child(txt(text, 15., colors.text_primary, FontWeight::NORMAL))
+        .into_element()
+}
+
+fn stock_slider(props: SliderProps) -> Element {
+    let on_change = props.on_change;
+    // Freya's slider goes from 0 to 100
+    Slider::new(move |percent: f64| on_change.call(percent / 100.))
+        .value(props.fraction.clamp(0., 1.) * 100.)
+        .enabled(props.enabled)
+        .size(Size::fill())
+        .into_element()
+}
+
+fn stock_tabs(props: TabsProps) -> Element {
+    let TabsProps {
+        tabs,
+        selected,
+        enabled,
+        on_select,
+        style,
+    } = props;
+    rect()
+        .horizontal()
+        .width(Size::fill())
+        .content(Content::wrap_spacing(style.space_small))
+        .spacing(style.space_small)
+        .children(tabs.into_iter().map(|tab| {
+            let current = tab.value == selected;
+            let on_select = on_select.clone();
+            let button = Button::new()
+                .enabled(enabled)
+                .cursor(CursorIcon::Pointer)
+                .on_press(move |_: Event<PressEventData>| on_select.call(tab.value.clone()));
+            if current {
+                button.filled().child(tab.label).into_element()
+            } else {
+                button.outline().child(tab.label).into_element()
+            }
+        }))
         .into_element()
 }

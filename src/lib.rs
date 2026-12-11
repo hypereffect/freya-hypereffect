@@ -32,7 +32,8 @@ pub use files::{FilePicker, FileRequest, PickedFile};
 pub use host::{ClientHost, HyperHost, SharedHost};
 pub use hypereffect::{Log, LogType};
 pub use skin::{
-    ButtonProps, ButtonVariant, CardProps, CheckboxProps, InputProps, ProgressProps, SharedSkin,
-    Skin, StockSkin,
+    BadgeProps, ButtonProps, ButtonVariant, CardProps, CheckboxProps, Choice, FieldProps,
+    InputProps, MONOSPACE, NoticeProps, ProgressProps, SelectProps, SelectVariant, SharedSkin,
+    Skin, SliderProps, StockSkin, TabsProps, TextProps, TextVariant, Tone,
 };
 pub use view::{HyperView, ImagePolicy, LogLevels, Style};
