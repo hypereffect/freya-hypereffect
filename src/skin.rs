@@ -574,6 +574,16 @@ fn stock_select(props: SelectProps) -> Element {
                     .child(shown)
                     .into_element();
             }
+            if options.len() > MANY_OPTIONS {
+                return StockPicker {
+                    options: Rc::new(options),
+                    shown,
+                    selected,
+                    on_select,
+                    style,
+                }
+                .into_element();
+            }
             Select::new()
                 .selected_item(txt(shown, 15., colors.text_primary, FontWeight::NORMAL))
                 .children(options.iter().map(|option| {
@@ -590,6 +600,133 @@ fn stock_select(props: SelectProps) -> Element {
                 }))
                 .into_element()
         }
+    }
+}
+
+/// How many options a menu select has past which it's picked by typing to find one.
+const MANY_OPTIONS: usize = 12;
+/// How many options a [`StockPicker`] shows at once, the rest scrolled to.
+const PICKER_ROWS: usize = 8;
+const PICKER_ROW: f32 = 32.;
+
+/// A box that opens to a field that filters the options as it's typed in, over a list that only
+/// builds the rows in sight.
+#[derive(PartialEq)]
+struct StockPicker {
+    options: Rc<Vec<Choice>>,
+    shown: String,
+    selected: Option<String>,
+    on_select: EventHandler<String>,
+    style: Style,
+}
+
+impl Component for StockPicker {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let style = self.style;
+        let mut open = use_state(|| false);
+        let mut filter = use_state(String::new);
+        let head = rect()
+            .horizontal()
+            .width(Size::fill())
+            .content(Content::flex())
+            .padding((8., 10.))
+            .background(colors.surface_secondary)
+            .border(Border::new().fill(colors.border).width(1.))
+            .corner_radius(style.radius)
+            .cursor(CursorIcon::Pointer)
+            .a11y_role(AccessibilityRole::ComboBox)
+            .a11y_focusable(true)
+            .on_press(move |_: Event<PressEventData>| open.toggle())
+            .child(
+                txt(
+                    self.shown.clone(),
+                    15.,
+                    colors.text_primary,
+                    FontWeight::NORMAL,
+                )
+                .width(Size::flex(1.))
+                .max_lines(1),
+            )
+            .child(txt(
+                if open() { "▴" } else { "▾" },
+                15.,
+                colors.text_secondary,
+                FontWeight::NORMAL,
+            ));
+        if !open() {
+            return rect().width(Size::fill()).child(head);
+        }
+        let typed = filter.read().trim().to_lowercase();
+        let matching: Vec<usize> = (self.options.iter().enumerate())
+            .filter(|(_, option)| {
+                typed.is_empty()
+                    || option.label.to_lowercase().contains(&typed)
+                    || option.value.to_lowercase().contains(&typed)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let count = match matching.len() {
+            n if n == self.options.len() => format!("{n} to choose from"),
+            n => format!("{n} of {}", self.options.len()),
+        };
+        let height = PICKER_ROW * matching.len().clamp(1, PICKER_ROWS) as f32;
+        let length = matching.len();
+        let data = (
+            self.options.clone(),
+            Rc::new(matching),
+            self.selected.clone(),
+            self.on_select.clone(),
+        );
+        let list = VirtualScrollView::new_with_data(
+            data,
+            move |item, (options, matching, selected, on_select)| {
+                let option = &options[matching[item.index]];
+                let (value, on_select) = (option.value.clone(), on_select.clone());
+                rect()
+                    .key(item.index)
+                    .width(Size::fill())
+                    .height(Size::px(item.size))
+                    .main_align(Alignment::center())
+                    .padding((0., 10.))
+                    .cursor(CursorIcon::Pointer)
+                    .a11y_role(AccessibilityRole::ListBoxOption)
+                    .background(if selected.as_deref() == Some(option.value.as_str()) {
+                        colors.surface_tertiary
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .on_press(move |_: Event<PressEventData>| {
+                        on_select.call(value.clone());
+                        filter.set(String::new());
+                        open.set(false);
+                    })
+                    .child(
+                        txt(
+                            option.label.clone(),
+                            15.,
+                            colors.text_primary,
+                            FontWeight::NORMAL,
+                        )
+                        .max_lines(1),
+                    )
+                    .into_element()
+            },
+        )
+        .length(length)
+        .item_size(PICKER_ROW)
+        .height(Size::px(height));
+        rect()
+            .width(Size::fill())
+            .spacing(style.space_small)
+            .child(head)
+            .child(
+                Input::new(filter)
+                    .placeholder("Type to find one")
+                    .width(Size::fill()),
+            )
+            .child(txt(count, 12., colors.text_secondary, FontWeight::NORMAL))
+            .child(list)
     }
 }
 
